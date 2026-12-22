@@ -1,26 +1,19 @@
 services:
-  pi5-kernel:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    working_dir: /workspace
-    stdin_open: true
-    tty: true
+  kernel:
+    build: .
+    # The packaged headers include host tools that must run on the Pi.
+    platform: linux/arm64
     environment:
-      ARCH: arm64
-      CROSS_COMPILE: aarch64-linux-gnu-
-      LLVM: "1"
-      LLVM_IAS: "1"
-      KBUILD_OUTPUT: /workspace/build
       CCACHE_DIR: /workspace/.ccache
       CCACHE_BASEDIR: /workspace
       CCACHE_COMPILERCHECK: content
+      JOBS: ${JOBS:-}
     volumes:
       - kernel-source:/workspace/source
       - kernel-build:/workspace/build
       - ccache:/workspace/.ccache
       - ./out:/workspace/out
-      - ./config:/workspace/config
+      - ./config:/workspace/config:ro
 
 volumes:
   kernel-source:
