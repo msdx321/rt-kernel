@@ -1,0 +1,67 @@
+#!/bin/sh
+set -eu
+
+script=$DPKG_MAINTSCRIPT_NAME
+release=${DPKG_MAINTSCRIPT_PACKAGE#linux-image-}
+image=/boot/vmlinuz-$release
+pref=/etc/apt/preferences.d/00-pi-kernel.pref
+db=/usr/share/flash-kernel/db/00-pi-kernel.db
+
+case "$script/$1" in
+    preinst/install|preinst/upgrade)
+        model=$(tr -d '\0' < "${FK_PROC_DTMODEL:-/proc/device-tree/model}") || model=unknown
+        case "$model" in
+            "Raspberry Pi @BOARD@ Model B "*) ;;
+            *) echo "This kernel is for Raspberry Pi @BOARD@ Model B. Found: $model" >&2; exit 1 ;;
+        esac
+        if [ "$(uname -r)" = "$release" ]; then
+            echo "Boot a different kernel before replacing the running $release." >&2
+            exit 1
+        fi
+        if ! mountpoint -q /boot/firmware; then
+            echo "/boot/firmware is not mounted." >&2
+            exit 1
+        fi
+        command -v linux-run-hooks >/dev/null || exit 0
+        ;;
+    postinst/configure)
+        # Pin the Ubuntu kernel sources, including future ABIs. Rebuilding an
+        # initramfs also runs flash-kernel, which would pick the higher stock
+        # version, so limit its automatic selection to the RT flavor.
+        cat > "$pref" <<EOF
+Package: src:linux-meta-raspi src:linux-raspi src:linux-main-signed-raspi src:linux-main-modules-raspi
+Pin: version *
+Pin-Priority: -1
+EOF
+        cat > "$db" <<EOF
+Machine: Raspberry Pi 4 Model B *
+Machine: Raspberry Pi 5 Model B *
+Kernel-Flavors: raspi-realtime
+
+EOF
+        depmod "$release"
+        change=install
+        if [ -n "${2:-}" ]; then change=upgrade; fi
+        linux-update-symlinks "$change" "$release" "$image"
+        linux-run-hooks headers "$script" "$release" -- "$@"
+        ;;
+    prerm/remove) linux-check-removal "$release" ;;
+    postrm/remove)
+        linux-update-symlinks remove "$release" "$image"
+        # Remove only depmod output. dpkg owns the rest.
+        dir=/usr/lib/modules/$release
+        for index in alias dep devname softdep symbols weakdep; do
+            rm -f "$dir/modules.$index"
+        done
+        rm -f "$dir"/modules.*.bin
+        rmdir "$dir" 2>/dev/null || :
+        # Hand the board back to the stock kernel with the last RT kernel.
+        if ! ls /boot/vmlinuz-*-raspi-realtime >/dev/null 2>&1; then
+            rm -f "$pref" "$db"
+            dpkg-trigger --no-await flash-kernel
+        fi
+        ;;
+    *) exit 0 ;;
+esac
+export INITRD=Yes
+exec linux-run-hooks image "$script" "$release" "$image" -- "$@"
