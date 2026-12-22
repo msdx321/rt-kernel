@@ -1,26 +1,108 @@
-# pi5-kernel
+# Raspberry Pi real-time kernels for LiME-rtw
 
-Repository layout:
+Build ARM64 PREEMPT_RT kernels from [raspberrypi/linux](https://github.com/raspberrypi/linux)
+for the [Ubuntu Server 26.04 LTS Raspberry Pi image](https://ubuntu.com/download/raspberry-pi).
 
-- `Dockerfile`: container image definition
-- `compose.yaml`: Docker Compose entrypoint
-- `build-kernel.sh`: host-side helper script
-- `config/`: saved kernel configuration files
-- `out/`: generated `.deb` packages and related build artifacts
+| Board | Raspberry Pi source | Base configuration | Minimum boot EEPROM |
+| --- | --- | --- | --- |
+| Pi 4 Model B | [5.15.92](https://github.com/raspberrypi/linux/commit/14b35093ca68bf2c81bbc90aace5007142b40b40) + [RT57](https://cdn.kernel.org/pub/linux/kernel/projects/rt/5.15/older/patch-5.15.92-rt57.patch.xz) | `bcm2711_defconfig` | 2022-11-25 |
+| Pi 5 Model B | Latest supported [active LTS](https://www.kernel.org/releases.html), currently [6.18](https://github.com/raspberrypi/linux/tree/rpi-6.18.y) | `bcm2712_defconfig` | 2025-02-11 |
 
-Common commands:
+For Pi 5 the build checks active LTS series from newest to oldest. It requires a
+Raspberry Pi branch with the BCM2712 configuration, RP1, the 5B device tree
+and ARM64 RT support. The branch determines the patch level. Each package
+records the commit in its `build-info`.
+
+**Pi 4 is for legacy experiments.** The pinned 5.15 kernel is end of life and
+lacks later security fixes. Its ARM64 RT configuration requires KVM off. Two
+backports support Ubuntu's Zstandard-compressed firmware and atomic VFAT
+directory exchanges during boot validation and rollback.
+
+## Build
+
+Use Docker Compose v2 with Linux ARM64 support and internet access. Native
+ARM64 is fastest. Other hosts need ARM64 emulation because the headers
+include build tools that run on the Pi.
 
 ```bash
-./build-kernel.sh shell
-./build-kernel.sh nconfig config-rt-6.12 config-rt-6.12.local
-./build-kernel.sh build config-rt-6.12
+./build-kernel.sh                  # build both boards
+./build-kernel.sh build pi4        # or build one board
+JOBS=8 ./build-kernel.sh build pi5
 ```
 
-Container paths:
+Each build writes one package per board to `out/<board>/`. It contains the
+kernel, modules, device trees and headers. Every build gets a new number, such
+as `6.18.70-1002-raspi-realtime`, so it installs next to older kernels. Debug
+packages are separate in `out/<board>/debug/`. Use `make LLVM=1` for external
+modules built against these headers.
 
-- `/workspace/source`: persistent kernel source volume
-- `/workspace/source/linux`: kernel source tree inside that volume
-- `/workspace/build`: persistent kernel build cache volume
-- `/workspace/.ccache`: persistent compiler cache volume
-- `/workspace/config`: bind mount for checked-in kernel configs
-- `/workspace/out`: bind mount for host build artifacts
+## Install and upgrade
+
+Use Ubuntu's native [A/B boot layout](https://ubuntu.com/hardware/docs/boards/explanations/piboot-ab/)
+on ARM64. [Check the EEPROM date](https://ubuntu.com/hardware/docs/boards/how-to/ubuntu_supported/raspberry-pi/)
+with `sudo rpi-eeprom-update`. Keep the stock kernel installed.
+
+Copy the package to the matching Pi and install it. Upgrades work the same way.
+
+```bash
+scp out/pi5/linux-image-<release>_*.deb user@pi5.local:
+
+# on the Pi
+sudo apt install ./linux-image-<release>_*.deb
+sudo piboot-try --reboot           # when ready to try the new kernel
+```
+
+The package refuses to install on the wrong board. Ubuntu generates the
+initramfs and stages the kernel in `/boot/firmware/new/`. This replaces any
+previous `old/` slot and keeps `current/` and the kernel command line intact.
+
+After startup, check the kernel.
+
+```bash
+uname -r
+cat "/usr/share/doc/linux-image-$(uname -r)/build-info"
+sudo piboot-try --status
+```
+
+Ubuntu promotes a successful trial to `current/`. If the trial fails before
+validation, the next normal boot uses the previous kernel. To undo a
+successful trial while `old/` still exists, run `sudo piboot-try --restore-old`
+and then `sudo reboot`.
+
+### Kernel updates and removal
+
+Installing the package pauses Ubuntu Raspberry Pi kernel packages, **including
+kernel security updates**. Other software and firmware can still update.
+`flash-kernel` always selects the newest installed `raspi-realtime` kernel, so
+remove a newer one to go back to an older one.
+
+```bash
+sudo apt remove linux-image-<release>
+```
+
+Removing the last `raspi-realtime` kernel resumes Ubuntu kernel updates and
+stages the stock kernel for the next boot.
+
+## Configuration
+
+[Shared settings](config/lime.config) enable tickless CPU isolation, RCU
+offloading, IRQ time accounting, the performance governor, Clang ThinLTO,
+eBPF tracing and kernel and module BTF. Both targets use 4 KiB pages.
+Choose isolated CPUs in the boot command line if needed. On Pi 4, add
+`cgroup_enable=memory` there if you need memory cgroups.
+
+Each build exports `out/<board>/config-<release>`. To configure without
+compiling, run `./build-kernel.sh config all` or use
+`./build-kernel.sh nconfig pi5` for interactive changes. Keep overrides in
+`config/pi5.local.config` or `config/pi4.local.config`. The build verifies
+required settings after Kconfig resolves dependencies.
+`./build-kernel.sh shell` opens the container with its cached sources and
+build trees.
+
+The optional [LiME-rtw 5.15 compatibility patch](patches/lime-rtw-5.15.patch)
+targets LiME-rtw commit `503ec304`. Apply it separately in the LiME checkout
+if needed. The kernel build never modifies LiME.
+
+```bash
+git -C /path/to/lime-rtw apply "$PWD/patches/lime-rtw-5.15.patch"
+```
