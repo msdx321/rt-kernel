@@ -1,0 +1,40 @@
+LiME-rtw 503ec304b4dffa7a94eb1257a2a0663d6129ee7e
+
+Check the read length before reserving a record so Linux 5.15.92 can
+track its bounds. A partial chunk is always the last one. Exiting there
+avoids exploring subsequent iterations for every possible short read.
+Keep the existing 512-byte limit, 32-byte chunks and event format.
+
+diff --git a/src/tracer/bpf/lime_tracer.bpf.c b/src/tracer/bpf/lime_tracer.bpf.c
+--- a/src/tracer/bpf/lime_tracer.bpf.c
++++ b/src/tracer/bpf/lime_tracer.bpf.c
+@@ -563,16 +563,14 @@ static inline void emit_process_info_event(struct task_struct *t) {
+     if (offset + chunk_len > total_bytes)
+       chunk_len = (u32)(total_bytes - offset);
+ 
++    barrier_var(chunk_len);
++    if (!chunk_len || chunk_len > LIME_CMD_CHUNK_LEN)
++      break;
++
+     event = bpf_ringbuf_reserve(&events, sizeof(*event), 0);
+     if (!event)
+       break;
+ 
+-    // Clamp after ringbuf_reserve to silence verifier false-positive;
+-    // barrier_var anchors the verifier's bounds re-evaluation here.
+-    barrier_var(chunk_len);
+-    if (chunk_len > sizeof(event->evd.process_info_chunk.chunk))
+-      chunk_len = sizeof(event->evd.process_info_chunk.chunk);
+-
+     event->ev_type = PROCESS_INFO_CMD_CHUNK;
+     event->pid_tgid = pid_tgid;
+     event->ts = ts;
+@@ -584,6 +582,8 @@ static inline void emit_process_info_event(struct task_struct *t) {
+                           (void *)(arg_start + offset));
+     }
+     submit_event(event);
++    if (chunk_len < LIME_CMD_CHUNK_LEN)
++      break;
+   }
+ 
+ end:
