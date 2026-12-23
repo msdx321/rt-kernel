@@ -6,11 +6,11 @@
 # Download a pinned file into the source cache.
 download() {
   local url=$1 sha256=$2 file=/workspace/source/${3:-${1##*/}}
-  if [[ ! -f $file ]]; then
+  if ! sha256sum --status -c - <<<"$sha256  $file" 2>/dev/null; then
     curl -fsSL --retry 3 "$url" -o "$file.tmp"
+    sha256sum -c - <<<"$sha256  $file.tmp"
     mv "$file.tmp" "$file"
   fi
-  echo "$sha256  $file" | sha256sum -c -
 }
 
 checkout() {
