@@ -32,18 +32,23 @@ checkout() {
 prepare_pi4() {
   series=5.15 branch=rpi-5.15.y
   revision=14b35093ca68bf2c81bbc90aace5007142b40b40
-  checkout "$revision"
   local patch=patch-5.15.92-rt57.patch.xz
   local sha256=abced24190e8ecc8289aa68bf002e52aecef1f5ef500e870961c71d518592da0
   download "https://cdn.kernel.org/pub/linux/kernel/projects/rt/5.15/older/$patch" "$sha256"
-  # Keep the RT patch identifier in the package version, outside the Ubuntu flavor.
-  local file apply=(git -C "$src" apply --exclude=localversion-rt)
   xzcat "/workspace/source/$patch" > "$build/rt.patch"
-  for file in "$build/rt.patch" /workspace/scripts/5.15-{firmware-zstd,vfat-exchange}.patch; do
-    if ! "${apply[@]}" --reverse --check "$file" 2>/dev/null; then
-      "${apply[@]}" "$file"
+  local patches=("$build/rt.patch" /workspace/scripts/5.15-{firmware-zstd,vfat-exchange}.patch) applied
+  applied="$revision $(cat "${patches[@]}" | sha256sum | cut -d' ' -f1)"
+  if [[ $(cat "$src/.git/rt-patches" 2>/dev/null) != "$applied" ]]; then
+    if [[ -d $src/.git ]]; then
+      rm -f "$src/.git/rt-patches"
+      git -C "$src" reset -q --hard
+      git -C "$src" clean -fdxq
     fi
-  done
+    checkout "$revision"
+    # Keep the RT patch identifier in the package version, outside the Ubuntu flavor.
+    git -C "$src" apply --exclude=localversion-rt "${patches[@]}"
+    echo "$applied" > "$src/.git/rt-patches"
+  fi
 }
 
 supports_pi5() {
