@@ -1,0 +1,92 @@
+#!/bin/bash
+set -euo pipefail
+
+script=$DPKG_MAINTSCRIPT_NAME
+release=${DPKG_MAINTSCRIPT_PACKAGE#linux-image-}
+extlinux=/boot/extlinux/extlinux.conf
+
+# Print extlinux.conf without this kernel's entry.
+other_entries() {
+    awk -v label="$release" '
+        $1 == "LABEL" { skip = ($2 == label) }
+        $1 == "DEFAULT" && $2 == label { $0 = "DEFAULT primary" }
+        !skip { print }' "$extlinux"
+}
+
+replace_extlinux() {
+    chmod 644 "$extlinux.new"
+    sync "$extlinux.new"
+    mv "$extlinux.new" "$extlinux"
+}
+
+case "$script/$1" in
+    preinst/install|preinst/upgrade)
+        if ! grep -qz '^nvidia,p4071-0000+p3834-0008$' /proc/device-tree/compatible; then
+            echo "This kernel is for the Jetson AGX Thor Developer Kit." >&2
+            exit 1
+        fi
+        if [[ $(uname -r) == "$release" ]]; then
+            echo "Boot a different kernel before replacing the running $release." >&2
+            exit 1
+        fi
+        for variable in /sys/firmware/efi/efivars/SecureBoot-*; do
+            if [[ -f $variable && $(tail -c 1 "$variable" | od -An -tu1) -eq 1 ]]; then
+                echo "UEFI Secure Boot is enabled and this kernel is not signed." >&2
+                exit 1
+            fi
+        done
+        ;;
+    postinst/configure)
+        depmod "$release"
+        # NVIDIA's updater only handles /boot/Image and /boot/initrd, and only
+        # has a module list for 6.8. Run it on private copies so the stock
+        # kernel's files stay untouched.
+        stage=$(mktemp -d)
+        trap 'rm -rf "$stage"' EXIT
+        mkdir "$stage/boot"
+        cp "/boot/Image-$release" "$stage/boot/Image"
+        cp /boot/initrd "$stage/boot/initrd"
+        cp -rL /etc/nv-update-initrd/list.d "$stage/list.d"
+        kernel=${release%%-*}
+        mv "$stage/list.d/modules_k6.8" "$stage/list.d/modules_k${kernel%.*}"
+        unshare --mount bash -euc '
+            mount --bind "$1/boot" /boot
+            mount --bind "$1/list.d" /etc/nv-update-initrd/list.d
+            nv-update-initrd' bash "$stage"
+        install -m 644 "$stage/boot/initrd" "/boot/initrd-$release"
+        # Boot like the stock kernel, without the UEFI runtime services that
+        # NVIDIA advises against for real-time use.
+        append=$(awk '
+            $1 == "LABEL" { primary = ($2 == "primary") }
+            primary && $1 == "APPEND" { sub(/^[ \t]*APPEND[ \t]+/, ""); sub(/ efi=runtime/, ""); print; exit }' "$extlinux")
+        [[ -n $append ]] || { echo "No primary entry in $extlinux" >&2; exit 1; }
+        default=$(awk '$1 == "DEFAULT" { print $2; exit }' "$extlinux")
+        {
+            other_entries | sed "s/^DEFAULT .*/DEFAULT $default/"
+            printf 'LABEL %s\n' "$release"
+            printf '      MENU LABEL %s\n' "$release"
+            printf '      LINUX /boot/Image-%s\n' "$release"
+            printf '      INITRD /boot/initrd-%s\n' "$release"
+            printf '      APPEND %s\n' "$append"
+        } > "$extlinux.new"
+        replace_extlinux
+        ;;
+    prerm/remove)
+        if [[ $(uname -r) == "$release" ]]; then
+            echo "Boot a different kernel before removing the running $release." >&2
+            exit 1
+        fi
+        ;;
+    postrm/remove)
+        other_entries > "$extlinux.new"
+        replace_extlinux
+        rm -f "/boot/initrd-$release"
+        # Remove only depmod output. dpkg owns the rest.
+        dir=/usr/lib/modules/$release
+        for index in alias dep devname softdep symbols weakdep; do
+            rm -f "$dir/modules.$index"
+        done
+        rm -f "$dir"/modules.*.bin
+        rmdir "$dir" 2>/dev/null || :
+        ;;
+esac

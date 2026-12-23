@@ -16,6 +16,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zstd xz-utils tar \
     cpio kmod util-linux \
     clang lld llvm llvm-dev \
+  # Cross-compiled header packages rebuild their tools for the target.
+  && if [ "$(dpkg --print-architecture)" != arm64 ]; then \
+    apt-get install -y --no-install-recommends libc6-dev-arm64-cross; \
+  fi \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace

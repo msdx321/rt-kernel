@@ -1,5 +1,5 @@
 services:
-  kernel:
+  kernel: &kernel
     build: .
     # The packaged headers include host tools that must run on the Pi.
     platform: linux/arm64
@@ -14,6 +14,10 @@ services:
       - ccache:/workspace/.ccache
       - ./out:/workspace/out
       - ./config:/workspace/config:ro
+  thor:
+    <<: *kernel
+    # NVIDIA's reference toolchain only runs on x86-64.
+    platform: linux/amd64
 
 volumes:
   kernel-source:

@@ -2,6 +2,7 @@
 set -euo pipefail
 cd /workspace
 source scripts/source.sh
+source scripts/thor.sh
 action=$1
 jobs=${JOBS:-$(nproc)}
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo "Invalid JOBS=$jobs" >&2; exit 2; }
@@ -14,7 +15,7 @@ build_board() (
   local board=$1 src=/workspace/source/$1 build=/workspace/build/$1/linux
   local repo=https://github.com/raspberrypi/linux.git flavor=raspi-realtime dist=resolute
   local tools=(CC="ccache clang" HOSTCC="ccache clang" HOSTCXX="ccache clang++")
-  local series branch revision dtb defconfig version release pkgversion rt='' abi
+  local series branch revision dtb defconfig version release pkgversion rt='' abi patches vendor=()
   mkdir -p "$build"
   exec 9>"$build/.lock"
   flock -n 9 || { echo "$board is already building" >&2; exit 1; }
@@ -28,11 +29,18 @@ build_board() (
       defconfig=bcm2712_defconfig
       dtb=bcm2712-rpi-5-b
       prepare_pi5 ;;
+    thor)
+      defconfig=defconfig
+      # NVIDIA's boot scripts look for -rt in the release, for example to select
+      # the performance governor.
+      flavor=tegra-rt
+      dist=noble
+      prepare_thor ;;
     *) exit 2 ;;
   esac
 
   version=$(kmake kernelversion)
-  [[ ${version%.*} == "$series" ]] || { echo "Unexpected $branch version $version" >&2; exit 1; }
+  [[ $version == "$series" || ${version%.*} == "$series" ]] || { echo "Unexpected $branch version $version" >&2; exit 1; }
   # Give every build a new ABI so it installs next to the running kernel.
   mkdir -p "/workspace/out/$board"
   abi=$(find "/workspace/out/$board" -name "linux-image-$version-*-${flavor}_*.deb" |
@@ -42,7 +50,8 @@ build_board() (
   pkgversion=$version$rt+git${revision:0:12}-$abi
   echo "Building $board $release from $branch ($revision)"
   cd "$build"
-  local fragments=(/workspace/config/lime.config "/workspace/config/$board.config")
+  local required=(/workspace/config/lime.config "/workspace/config/$board.config")
+  local fragments=("${vendor[@]}" "${required[@]}")
   local extra=/workspace/config/$board.local.config
   [[ ! -f $extra ]] || fragments+=("$extra")
   "$src/scripts/kconfig/merge_config.sh" -m "$src/arch/arm64/configs/$defconfig" "${fragments[@]}"
@@ -54,7 +63,7 @@ build_board() (
   # kernelrelease reads auto.conf, which still has the previous build's ABI.
   kmake syncconfig
   local missing
-  missing=$(grep -hE '^(CONFIG_|# CONFIG_.* is not set$)' "${fragments[@]:0:2}" | grep -Fxv -f .config || :)
+  missing=$(grep -hE '^(CONFIG_|# CONFIG_.* is not set$)' "${required[@]}" | grep -Fxv -f .config || :)
   if [[ -n $missing ]]; then
     printf 'Missing required settings for %s:\n%s\n' "$board" "$missing" >&2
     exit 1
@@ -64,6 +73,13 @@ build_board() (
   [[ $action == build ]] || exit 0
 
   export KDEB_PKGVERSION="$pkgversion" KDEB_CHANGELOG_DIST="$dist" KDEB_COMPRESS=zstd
+  if [[ $board == thor ]]; then
+    # Skip the check for an arm64 libssl-dev, which this configuration never links.
+    kmake DPKG_FLAGS=-d bindeb-pkg
+    build_thor_modules
+    /workspace/scripts/package-thor.sh "$release" "$pkgversion" "$branch" "$revision" "$patches"
+    return
+  fi
   kmake bindeb-pkg
   /workspace/scripts/package.sh "$board" "$release" "$pkgversion" "$dtb" "$branch" "$revision"
 )
