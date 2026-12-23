@@ -1,4 +1,3 @@
 .DS_Store
-source/
 out/
 config/*.local.config
