@@ -5,6 +5,7 @@
 l4t=39.2.2
 l4t_sha256=5cab0eff33610f0605ebda3e7d9c5deb950a538556cb4cdf198021d48f9897ef
 l4t_url=https://developer.nvidia.com/downloads/embedded/L4T
+toolchain_url=$l4t_url/r38_Release_v2.0/release/x-tools.tbz2
 toolchain_sha256=6bf10ad05bc6a5f296e592a78d87771b87f0dc917337ba9f4ab4b0f7aabad889
 # meta-tegra revision with the module patches for this L4T release.
 meta_tegra=1a814a858fb42d1269f8bc744c075eadec76787b
@@ -73,11 +74,13 @@ prepare_thor() {
   rm -f "$src/localversion-rt"
   vendor=("$kmeta"/cfg/{tegra,tegra264,tegra-rt,jetson-devkit}.cfg)
 
-  download "$l4t_url/r38_Release_v2.0/release/x-tools.tbz2" "$toolchain_sha256"
+  download "$toolchain_url" "$toolchain_sha256"
   download "$l4t_url/r${l4t%%.*}_Release_v${l4t#*.}/sources/public_sources.tbz2" "$l4t_sha256" "public_sources-$l4t.tbz2"
-  if [[ ! -d /workspace/source/x-tools ]]; then
-    mkdir -p /workspace/source/x-tools.tmp
+  if [[ $(cat /workspace/source/x-tools/.sha256 2>/dev/null) != "$toolchain_sha256" ]]; then
+    rm -rf /workspace/source/x-tools{,.tmp}
+    mkdir /workspace/source/x-tools.tmp
     tar -xf /workspace/source/x-tools.tbz2 -C /workspace/source/x-tools.tmp
+    echo "$toolchain_sha256" > /workspace/source/x-tools.tmp/x-tools/.sha256
     mv /workspace/source/x-tools.tmp/x-tools /workspace/source/x-tools
   fi
   unset LLVM LLVM_IAS

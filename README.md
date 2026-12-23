@@ -125,8 +125,11 @@ Removing the package also restores `primary`.
   it is tied to one release. The firmware update also needs UEFI runtime
   services, which are off in this kernel to keep latency low.
 - Secure Boot is not supported because the kernel is unsigned.
-- To move to a new Jetson Linux release, update the versions at the top of
-  [`scripts/thor.sh`](scripts/thor.sh).
+- To move to a new Jetson Linux release, update the versions, URLs and checksums
+  at the top of [`scripts/thor.sh`](scripts/thor.sh). Then check that the
+  meta-tegra patches in `build_thor_modules` still match, and that
+  [`scripts/kernel-hook-thor`](scripts/kernel-hook-thor) names the module list of
+  the new stock kernel (`modules_k6.8`).
 
 ## Configuration
 
