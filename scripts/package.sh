@@ -31,10 +31,30 @@ if [[ $board == pi4 ]]; then
   printf 'Machine: Raspberry Pi 4 Model B *\nDTB-Id: %s.dtb\n\n' "$dtb" > "$db/00-$release.db"
 fi
 
+# The headers include kbuild's host tools, which must run on the Pi. A cross build
+# leaves some for the build machine. Drop those. 6.18 rebuilds the ones that
+# external modules need, but 5.15 does not.
+headers=$root/usr/src/linux-headers-$release
+if [[ $(uname -m) != aarch64 ]]; then
+  find "$headers" -type f \( -path '*/scripts/*' -o -path '*/tools/*' \) \
+    -exec sh -c 'readelf -h "$1" 2>/dev/null | grep -q X86-64' _ {} \; -delete
+  if [[ $board == pi4 ]]; then
+    source=/workspace/source/pi4/scripts
+    cross=(clang --target=aarch64-linux-gnu -O2)
+    "${cross[@]}" -o "$headers/scripts/basic/fixdep" "$source/basic/fixdep.c"
+    "${cross[@]}" -Iscripts/mod -o "$headers/scripts/mod/modpost" "$source"/mod/{modpost,file2alias,sumversion}.c
+    "${cross[@]}" -Iscripts/genksyms "-I$source/genksyms" -o "$headers/scripts/genksyms/genksyms" \
+      "$source/genksyms/genksyms.c" scripts/genksyms/{parse.tab,lex.lex}.c
+  fi
+fi
+for tool in basic/fixdep mod/modpost genksyms/genksyms; do
+  readelf -h "$headers/scripts/$tool" | grep -w AArch64
+done
+
 gzip -t "$root/boot/vmlinuz-$release"
 cmp .config "$root/boot/config-$release"
 # Recent install-extmod-build only ships the generated configuration.
-cp .config "$root/usr/src/linux-headers-$release/.config"
+cp .config "$headers/.config"
 fdtget "$trees/broadcom/$dtb.dtb" / compatible | grep -w "raspberrypi,${board#pi}-model-b"
 test -s "$trees/overlays/overlay_map.dtb"
 readelf -SW vmlinux | grep -w '\.BTF'

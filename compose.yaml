@@ -1,8 +1,6 @@
 services:
   kernel: &kernel
     build: .
-    # The packaged headers include host tools that must run on the Pi.
-    platform: linux/arm64
     environment:
       CCACHE_DIR: /workspace/.ccache
       CCACHE_BASEDIR: /workspace

@@ -112,13 +112,12 @@ build_board() (
   [[ $action == build ]] || exit 0
 
   export KDEB_PKGVERSION="$pkgversion" KDEB_CHANGELOG_DIST="$dist" KDEB_COMPRESS=zstd
+  # When cross-compiling, skip the check for arm64 libraries that nothing links.
+  kmake DPKG_FLAGS=-d bindeb-pkg
   if [[ $board == thor ]]; then
-    # Skip the check for an arm64 libssl-dev, which this configuration never links.
-    kmake DPKG_FLAGS=-d bindeb-pkg
     build_thor_modules
     /workspace/scripts/package-thor.sh "$release" "$pkgversion" "$branch" "$revision" "$patches"
   else
-    kmake bindeb-pkg
     /workspace/scripts/package.sh "$board" "$release" "$pkgversion" "$dtb" "$branch" "$revision"
   fi
   # The finished packages are in out/. Drop kbuild's intermediate ones.

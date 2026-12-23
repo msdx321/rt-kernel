@@ -22,9 +22,8 @@ directory exchanges during boot validation and rollback.
 
 ## Build
 
-Use Docker Compose v2 and internet access. Build the Pi kernels on ARM64.
-Other hosts need ARM64 emulation because the headers include build tools that
-run on the Pi. Build the Thor kernel on x86-64, where it is cross-compiled.
+Use Docker Compose v2 and internet access. Build on x86-64, where all kernels are
+cross-compiled. The Pi kernels also build natively on ARM64.
 
 ```bash
 ./build-kernel.sh                  # build both Pi boards
