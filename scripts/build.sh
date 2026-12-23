@@ -117,10 +117,12 @@ build_board() (
     kmake DPKG_FLAGS=-d bindeb-pkg
     build_thor_modules
     /workspace/scripts/package-thor.sh "$release" "$pkgversion" "$branch" "$revision" "$patches"
-    return
+  else
+    kmake bindeb-pkg
+    /workspace/scripts/package.sh "$board" "$release" "$pkgversion" "$dtb" "$branch" "$revision"
   fi
-  kmake bindeb-pkg
-  /workspace/scripts/package.sh "$board" "$release" "$pkgversion" "$dtb" "$branch" "$revision"
+  # The finished packages are in out/. Drop kbuild's intermediate ones.
+  rm -f ../linux-*_arm64.{deb,buildinfo,changes}
 )
 
 if [[ $2 == all ]]; then
