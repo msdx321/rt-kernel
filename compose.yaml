@@ -8,6 +8,8 @@ services:
       CCACHE_BASEDIR: /workspace
       CCACHE_COMPILERCHECK: content
       JOBS: ${JOBS:-}
+      REVISION: ${REVISION:-}
+      PATCHES: ${PATCHES:-}
     volumes:
       - kernel-source:/workspace/source
       - kernel-build:/workspace/build

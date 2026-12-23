@@ -39,6 +39,17 @@ as `6.18.70-1002-raspi-realtime`, so it installs next to older kernels. Debug
 packages are separate in `out/<board>/debug/`. For external modules built
 against these headers, use `make LLVM=1` on a Pi and plain `make` on the Thor.
 
+The Pi 5 and Thor builds follow their upstream sources. To build the sources of
+an earlier package again, pass the commits from its `build-info`. `PATCHES` is
+the commit at the end of the `patches` URL.
+
+```bash
+REVISION=<revision> ./build-kernel.sh build pi5
+REVISION=<revision> PATCHES=<commit> ./build-kernel.sh build thor
+```
+
+The configuration and packaging still come from this checkout.
+
 ## Install and upgrade on a Pi
 
 Use Ubuntu's native [A/B boot layout](https://ubuntu.com/hardware/docs/boards/explanations/piboot-ab/)

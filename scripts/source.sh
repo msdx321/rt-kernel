@@ -62,6 +62,13 @@ supports_pi5() {
 
 prepare_pi5() {
   local branches lts
+  if [[ -n $REVISION ]]; then
+    revision=$REVISION
+    checkout "$revision"
+    branch=rpi-$(kmake kernelversion | cut -d. -f1,2).y
+    supports_pi5 || { echo "$revision has no Pi 5 ARM64 RT target" >&2; exit 1; }
+    return
+  fi
   lts=$(curl -fsSL --retry 3 https://www.kernel.org/releases.json |
     jq -r '.releases[] | select(.moniker == "longterm" and .iseol == false) | .version' |
     cut -d. -f1,2 | sort -Vru)

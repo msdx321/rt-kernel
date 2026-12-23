@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by build.sh. NVIDIA maintains the Thor patches for linux-yocto, so the
 # patch set picks the kernel version.
-# shellcheck disable=SC2034,SC2154
+# shellcheck disable=SC2034,SC2153,SC2154
 l4t=39.2.2
 l4t_sha256=5cab0eff33610f0605ebda3e7d9c5deb950a538556cb4cdf198021d48f9897ef
 l4t_url=https://developer.nvidia.com/downloads/embedded/L4T
@@ -50,7 +50,12 @@ prepare_thor() {
   local kmeta=/workspace/source/tegra-kernel-cache queue
   rm -rf "$kmeta"
   git clone -q --depth=50 --branch yocto-6.18 https://github.com/OE4T/tegra-kernel-cache.git "$kmeta"
-  select_thor_sources
+  if [[ -n $REVISION ]]; then
+    revision=$REVISION patches=$PATCHES
+    git -C "$kmeta" fetch -q --depth=1 origin "$patches"
+  else
+    select_thor_sources
+  fi
   git -C "$kmeta" checkout -q --detach "$patches"
   repo=https://git.yoctoproject.org/linux-yocto
   branch=v6.18/standard/preempt-rt/base

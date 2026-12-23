@@ -7,6 +7,14 @@ action=$1
 jobs=${JOBS:-$(nproc)}
 [[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo "Invalid JOBS=$jobs" >&2; exit 2; }
 
+# Rebuild the sources recorded in a package's build-info instead of the latest.
+REVISION=${REVISION:-} PATCHES=${PATCHES:-}
+case $2:${REVISION:+revision}:${PATCHES:+patches} in
+  *::|pi5:revision:|thor:revision:patches) ;;
+  *) echo "Set REVISION for pi5, or REVISION and PATCHES for thor" >&2; exit 2 ;;
+esac
+[[ $REVISION$PATCHES =~ ^([0-9a-f]{40}){0,2}$ ]] || { echo "Use full commit IDs" >&2; exit 2; }
+
 kmake() {
   make -s -C "$src" O="$build" -j"$jobs" LOCALVERSION= "${tools[@]}" "$@"
 }
@@ -40,7 +48,7 @@ build_board() (
   esac
 
   version=$(kmake kernelversion)
-  [[ $version == "$series" || ${version%.*} == "$series" ]] || { echo "Unexpected $branch version $version" >&2; exit 1; }
+  [[ -n $REVISION || $version == "$series" || ${version%.*} == "$series" ]] || { echo "Unexpected $branch version $version" >&2; exit 1; }
   # Give every build a new ABI so it installs next to the running kernel.
   mkdir -p "/workspace/out/$board"
   abi=$(find "/workspace/out/$board" -name "linux-image-$version-*-${flavor}_*.deb" |
