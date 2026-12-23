@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by build.sh. NVIDIA maintains the Thor patches for linux-yocto, so the
-# newest patch set picks the kernel version.
+# patch set picks the kernel version.
 # shellcheck disable=SC2034,SC2154
 l4t=39.2.2
 l4t_sha256=5cab0eff33610f0605ebda3e7d9c5deb950a538556cb4cdf198021d48f9897ef
@@ -9,21 +9,39 @@ toolchain_sha256=6bf10ad05bc6a5f296e592a78d87771b87f0dc917337ba9f4ab4b0f7aabad88
 # meta-tegra revision with the module patches for this L4T release.
 meta_tegra=1a814a858fb42d1269f8bc744c075eadec76787b
 
-# Find the linux-yocto RT commit that OE-Core released as this version.
+# Print the linux-yocto RT commit that OE-Core released as this version, or
+# nothing if there is none.
 yocto_revision() {
-  local version=$1 recipe=meta/recipes-kernel/linux/linux-yocto-rt_6.18.bb
-  local oe=/workspace/source/openembedded-core commit text
-  rm -rf "$oe"
-  git clone -q --bare --single-branch --branch master --filter=blob:none \
-    --shallow-since='1 year ago' https://github.com/openembedded/openembedded-core.git "$oe"
-  for commit in $(git -C "$oe" log --format=%H -- "$recipe"); do
-    text=$(git -C "$oe" show "$commit:$recipe")
+  local version=$1 recipe=meta/recipes-kernel/linux/linux-yocto-rt_6.18.bb commit text
+  for commit in $(git -C "$oe" log --no-renames --diff-filter=AM --format=%H -- "$recipe"); do
+    text=$(git -C "$oe" show "$commit:$recipe") || exit 1
     if grep -q "^LINUX_VERSION ?= \"$version\"" <<<"$text"; then
       sed -n 's/^SRCREV_machine ?= "\(.*\)"/\1/p' <<<"$text"
       return
     fi
   done
-  echo "OE-Core has no linux-yocto-rt $version" >&2
+}
+
+# The patches can be a few days ahead of OE-Core. Take the newest patch set whose
+# kernel version OE-Core has released.
+select_thor_sources() {
+  local oe=/workspace/source/openembedded-core
+  rm -rf "$oe"
+  git clone -q --bare --single-branch --branch master --filter=blob:none \
+    --shallow-since='1 year ago' https://github.com/openembedded/openembedded-core.git "$oe"
+  # List each version once with the commit that introduced it. The newest version
+  # also gets the later fixes.
+  while read -r patches series <&3; do
+    revision=$(yocto_revision "$series") || exit 1
+    [[ -z $revision ]] || return 0
+    echo "OE-Core has no linux-yocto-rt $series yet, trying older Thor patches" >&2
+  done 3< <(git -C "$kmeta" log --format='%H %s' | awk '
+    NR == 1 { head = $1 }
+    match($0, /6\.18\.[0-9]+/) {
+      version = substr($0, RSTART, RLENGTH)
+      if (!seen[version]++) print (n++ ? $1 : head), version
+    }')
+  echo "OE-Core has no linux-yocto-rt version that matches the Thor patches" >&2
   exit 1
 }
 
@@ -31,11 +49,10 @@ prepare_thor() {
   local kmeta=/workspace/source/tegra-kernel-cache queue
   rm -rf "$kmeta"
   git clone -q --depth=50 --branch yocto-6.18 https://github.com/OE4T/tegra-kernel-cache.git "$kmeta"
-  patches=$(git -C "$kmeta" rev-parse HEAD)
-  series=$(git -C "$kmeta" log --format=%s | grep -oE '6\.18\.[0-9]+' | head -n 1)
+  select_thor_sources
+  git -C "$kmeta" checkout -q --detach "$patches"
   repo=https://git.yoctoproject.org/linux-yocto
   branch=v6.18/standard/preempt-rt/base
-  revision=$(yocto_revision "$series")
   if [[ $(cat "$src/.git/tegra-patches" 2>/dev/null) != "$revision $patches" ]]; then
     if [[ -d $src/.git ]]; then
       rm -f "$src/.git/tegra-patches"

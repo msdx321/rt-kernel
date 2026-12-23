@@ -95,8 +95,8 @@ stages the stock kernel for the next boot.
 | GPU and other drivers | Jetson Linux 39.2.2 with [meta-tegra](https://github.com/OE4T/meta-tegra) fixes |
 | Compiler | NVIDIA's reference GCC 13.2 |
 
-Each build takes the newest patch set and the kernel version it was made for,
-such as 6.18.67. This can be older than the newest 6.18 release.
+Each build takes the newest patch set whose kernel version is released in
+OE-Core, such as 6.18.67. This can be older than the newest 6.18 release.
 
 The Thor must run Jetson Linux 39.2.2 because the GPU driver has to match the
 installed NVIDIA libraries. The package enforces this. Check with
