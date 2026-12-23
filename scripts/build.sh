@@ -19,6 +19,27 @@ kmake() {
   make -s -C "$src" O="$build" -j"$jobs" LOCALVERSION= "${tools[@]}" "$@"
 }
 
+# Print the settings that the resolved configuration does not have. Later
+# fragments override earlier ones, as in merge_config.sh.
+unmet_settings() {
+  awk '
+    /^CONFIG_[A-Za-z0-9_]+=/ {
+      name = substr($0, 1, index($0, "=") - 1)
+      value = substr($0, index($0, "=") + 1)
+    }
+    /^# CONFIG_[A-Za-z0-9_]+ is not set$/ { name = $2; value = "n" }
+    name == "" { next }
+    FILENAME == ARGV[1] { actual[name] = value }
+    FILENAME != ARGV[1] { wanted[name] = value }
+    { name = "" }
+    END {
+      for (name in wanted) {
+        got = name in actual ? actual[name] : "n"
+        if (got != wanted[name]) print name ": wanted " wanted[name] ", got " got
+      }
+    }' "$@" | sort
+}
+
 build_board() (
   local board=$1 src=/workspace/source/$1 build=/workspace/build/$1/linux
   local repo=https://github.com/raspberrypi/linux.git flavor=raspi-realtime dist=resolute
@@ -59,10 +80,9 @@ build_board() (
   echo "Building $board $release from $branch ($revision)"
   cd "$build"
   local required=(/workspace/config/lime.config "/workspace/config/$board.config")
-  local fragments=("${vendor[@]}" "${required[@]}")
   local extra=/workspace/config/$board.local.config
-  [[ ! -f $extra ]] || fragments+=("$extra")
-  "$src/scripts/kconfig/merge_config.sh" -m "$src/arch/arm64/configs/$defconfig" "${fragments[@]}"
+  [[ ! -f $extra ]] || required+=("$extra")
+  "$src/scripts/kconfig/merge_config.sh" -m "$src/arch/arm64/configs/$defconfig" "${vendor[@]}" "${required[@]}"
   "$src/scripts/config" --set-str LOCALVERSION "-$abi-$flavor"
   kmake olddefconfig
   if [[ $action == nconfig ]]; then
@@ -70,10 +90,10 @@ build_board() (
   fi
   # kernelrelease reads auto.conf, which still has the previous build's ABI.
   kmake syncconfig
-  local missing
-  missing=$(grep -hE '^(CONFIG_|# CONFIG_.* is not set$)' "${required[@]}" | grep -Fxv -f .config || :)
-  if [[ -n $missing ]]; then
-    printf 'Missing required settings for %s:\n%s\n' "$board" "$missing" >&2
+  local unmet
+  unmet=$(unmet_settings .config "${required[@]}")
+  if [[ -n $unmet ]]; then
+    printf 'Kconfig did not accept these settings for %s:\n%s\n' "$board" "$unmet" >&2
     exit 1
   fi
   [[ $(kmake kernelrelease) == "$release" ]] || { echo "Invalid kernel release" >&2; exit 1; }

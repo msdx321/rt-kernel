@@ -154,8 +154,8 @@ Choose isolated CPUs in the boot command line if needed. On Pi 4, add
 Each build exports `out/<board>/config-<release>`. To configure without
 compiling, run `./build-kernel.sh config all` or use
 `./build-kernel.sh nconfig pi5` for interactive changes. Keep overrides in
-`config/<board>.local.config`. The build verifies required settings after
-Kconfig resolves dependencies. `./build-kernel.sh shell` opens the container
+`config/<board>.local.config`. They take precedence over the other files.
+The build stops if Kconfig does not accept a shared, board or local setting. `./build-kernel.sh shell` opens the container
 with its cached sources and build trees. Use `shell thor` for the Thor.
 
 The optional [LiME-rtw 5.15 compatibility patch](patches/lime-rtw-5.15.patch)
