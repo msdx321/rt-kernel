@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 # Sourced by build.sh. Source checkouts live in the per-board Docker cache.
-# src, build and dtb are local to build_board in build.sh.
+# src, build, dtb, repo and series are local to build_board in build.sh.
 # shellcheck disable=SC2154
-repo=https://github.com/raspberrypi/linux.git
+
+# Download a pinned file into the source cache.
+download() {
+  local url=$1 sha256=$2 file=/workspace/source/${3:-${1##*/}}
+  if [[ ! -f $file ]]; then
+    curl -fsSL --retry 3 "$url" -o "$file.tmp"
+    mv "$file.tmp" "$file"
+  fi
+  echo "$sha256  $file" | sha256sum -c -
+}
 
 checkout() {
   local revision=$1
@@ -21,17 +30,12 @@ checkout() {
 }
 
 prepare_pi4() {
-  branch=rpi-5.15.y
+  series=5.15 branch=rpi-5.15.y
   revision=14b35093ca68bf2c81bbc90aace5007142b40b40
   checkout "$revision"
   local patch=patch-5.15.92-rt57.patch.xz
   local sha256=abced24190e8ecc8289aa68bf002e52aecef1f5ef500e870961c71d518592da0
-  if [[ ! -f /workspace/source/$patch ]]; then
-    curl -fsSL --retry 3 "https://cdn.kernel.org/pub/linux/kernel/projects/rt/5.15/older/$patch" \
-      -o "/workspace/source/$patch.tmp"
-    mv "/workspace/source/$patch.tmp" "/workspace/source/$patch"
-  fi
-  echo "$sha256  /workspace/source/$patch" | sha256sum -c -
+  download "https://cdn.kernel.org/pub/linux/kernel/projects/rt/5.15/older/$patch" "$sha256"
   # Keep the RT patch identifier in the package version, outside the Ubuntu flavor.
   local file apply=(git -C "$src" apply --exclude=localversion-rt)
   xzcat "/workspace/source/$patch" > "$build/rt.patch"
@@ -52,7 +56,7 @@ supports_pi5() {
 }
 
 prepare_pi5() {
-  local series branches lts
+  local branches lts
   lts=$(curl -fsSL --retry 3 https://www.kernel.org/releases.json |
     jq -r '.releases[] | select(.moniker == "longterm" and .iseol == false) | .version' |
     cut -d. -f1,2 | sort -Vru)
