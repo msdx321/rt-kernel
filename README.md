@@ -152,11 +152,16 @@ Choose isolated CPUs in the boot command line if needed. On Pi 4, add
 `cgroup_enable=memory` there if you need memory cgroups.
 
 Each build exports `out/<board>/config-<release>`. To configure without
-compiling, run `./build-kernel.sh config all` or use
-`./build-kernel.sh nconfig pi5` for interactive changes. Keep overrides in
-`config/<board>.local.config`. They take precedence over the other files.
-The build stops if Kconfig does not accept a shared, board or local setting. `./build-kernel.sh shell` opens the container
-with its cached sources and build trees. Use `shell thor` for the Thor.
+compiling, run `./build-kernel.sh config all`.
+
+Put your own settings in `config/<board>.local.config`. They override the shared
+and board settings. The build stops if Kconfig does not accept one of them. To
+pick settings interactively, run `./build-kernel.sh nconfig pi5`. It saves your
+changes to `out/<board>/nconfig.config`. Copy the ones to keep to the local file,
+since builds do not read them from `out/`.
+
+`./build-kernel.sh shell` opens the container with its cached sources and build
+trees. Use `shell thor` for the Thor.
 
 The optional [LiME-rtw 5.15 compatibility patch](patches/lime-rtw-5.15.patch)
 targets LiME-rtw commit `503ec304`. Apply it separately in the LiME checkout

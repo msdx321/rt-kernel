@@ -86,7 +86,18 @@ build_board() (
   "$src/scripts/config" --set-str LOCALVERSION "-$abi-$flavor"
   kmake olddefconfig
   if [[ $action == nconfig ]]; then
+    # The next build merges the fragments again, so save the changes as one.
+    local changes=out/$board/nconfig.config
+    cp .config nconfig.base
     kmake nconfig
+    "$src/scripts/diffconfig" -m nconfig.base .config > "/workspace/$changes"
+    if [[ -s /workspace/$changes ]]; then
+      cat "/workspace/$changes"
+      echo "Saved to $changes. Add the settings to keep to config/$board.local.config."
+    else
+      echo "No changes"
+    fi
+    exit 0
   fi
   # kernelrelease reads auto.conf, which still has the previous build's ABI.
   kmake syncconfig
